@@ -20,6 +20,8 @@ from a state, an isolevel). Quantities come from the bundle or from CICalc.
   of the charge, never a raw level.
 - **Makie layout:** set `tellwidth = false` on titles.
 
+Open work: `ROADMAP.md` (the explorer).
+
 ## Tests
 
 `julia --startup-file=no --project -e 'using Pkg; Pkg.test()'`. They run under
