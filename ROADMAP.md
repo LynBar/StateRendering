@@ -60,6 +60,7 @@ STATE WINDOW (3-D, follows the selection) ────────────�
 | Phonons | halo ∝ Huang–Rhys S, E_pol on hover | LO couplings λ_αn within a sector; red where E_n − E_α ≈ ħω (a resonance flag) | the T = 0 line shape; the coupling's channel weights | S, E_pol, one line shape and the channel summary are stored; λ_αn and the flags need CICalc's polaron product |
 | Symmetry | irrep colour, closure, disagreement | the group menu re-columns the map by a subgroup's labels; the field menu (E or B, along or across the axis) draws which levels split | irrep weights and leakage; breaking content; the invariant fit; the allowed polarisations of each line | stored (labels, subgroups, frame); field splitting is group theory on the stored frame and content |
 | Composition | colour = species λ₁ (how close to one product) | none | the make-up heatmap (X: e × h; XX: exciton pairs ⇄ e pair ⊗ h pair; trions: pair ⊗ spectator); a cell click drives the 3-D window | stored vectors (`keep:`) |
+| CI | colour = the Coulomb part of the energy (blue lowers it, red raises it; grey where not stored) | none | the CI matrix by term between the strongest determinants (`plot_ci_terms`): what each element adds to the line's states, and their energy by term over the whole basis | stored (`compute: terms`) |
 
 **The 3-D window.**
 - **Modes:** stored densities; orbitals; natural orbitals with a λ slider; constituents,
@@ -78,7 +79,7 @@ STATE WINDOW (3-D, follows the selection) ────────────�
 |---|---|
 | click a level, line or cell | `pick` / `onpick` on the level, edge and heatmap plots, index → node or edge id |
 | hover for details | `DataInspector`, with an `inspector_label` per plot |
-| keys: ↑↓ along a column, ←→ across irreps, PgUp/PgDn across sectors, Enter follows the strongest line, Backspace goes back, 1–4 switch lens | `events(fig).keyboardbutton` |
+| keys: ↑↓ along a column, ←→ across irreps, PgUp/PgDn across sectors, Enter follows the strongest line, Backspace goes back, 1–4 switch lens (5 for Phonons) | `events(fig).keyboardbutton` |
 | find a level by name ("XX 3", "Γ6") | the searchable `Menu` |
 | swap the detail panels with the lens | `SpecApi` (`GridLayoutSpec` in an Observable) |
 | zoom one sector's column | Axis interactions, plus a scroll handler per column (`register_interaction!`) |

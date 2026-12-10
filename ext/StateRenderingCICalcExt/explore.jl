@@ -8,7 +8,7 @@
 # any backend, and the tests drive it without a screen. GLMakie makes it a window.
 # ---------------------------------------------------------------------------
 
-const _LENSES = ["recombination", "symmetry", "composition"]
+const _LENSES = ["recombination", "symmetry", "composition", "CI"]
 const _SUBGROUP_CANDIDATES = ["C6v", "C6", "C4v", "C4", "D2d", "S4", "C3v", "C3", "C2v", "C2", "Cs"]
 
 struct Explorer
@@ -141,6 +141,20 @@ function _product_weight(e::Explorer, id)
     end
 end
 
+# the Coulomb part of a node's energy (e–e, h–h, e–h and exchange; meV, the mean over
+# its states) from the stored CI terms; NaN where they were not stored
+function _node_coulomb(m::ExplorerModel, id)
+    get!(m.cache, (:coulomb, id)) do
+        x = m.nodes[id]
+        T = get(get(m.res.extra, "terms", Dict{String,Any}()), x.sector, nothing)
+        T === nothing && return NaN
+        cols = [findfirst(==(i), collect(Int, T.states)) for i in x.states]
+        any(isnothing, cols) && return NaN
+        rows = [k for (k, t) in enumerate(T.terms) if Symbol(t) in _COULOMB_TERMS]
+        1e3 * sum(T.budget[rows, Int.(cols)]) / length(cols)
+    end
+end
+
 function _segment_style(e::Explorer, labels)
     m = e.model
     lens = e.lens[]
@@ -160,6 +174,13 @@ function _segment_style(e::Explorer, labels)
         cols = map(segs) do s
             w = _product_weight(e, s.id)
             isfinite(w) ? _CONFIG_CMAP[clamp(w, 0, 1)] : UNLABELLED_COLOR
+        end
+        widths = fill(3.0, length(segs))
+    elseif lens == "CI"
+        c = [_node_coulomb(m, s.id) for s in segs]
+        top = maximum(abs, filter(isfinite, c); init = 0.0)
+        cols = map(c) do v
+            isfinite(v) && top > 0 ? _TERMS_DIVERGING[clamp(0.5 + v / 2top, 0, 1)] : UNLABELLED_COLOR
         end
         widths = fill(3.0, length(segs))
     else
@@ -241,7 +262,9 @@ function _hover_text(e::Explorer, id)
     m = e.model
     t = m.total[id]
     τ = isfinite(t) && t > 0 ? "\n" * _fmt_tau(1 / t) : ""
-    return node_name(m, id) * "\nstates " * join(m.nodes[id].states, ", ") * τ
+    c = e.lens[] == "CI" ? _node_coulomb(m, id) : NaN
+    cc = isfinite(c) ? "\nCoulomb " * _fmt_sum(c) : ""
+    return node_name(m, id) * "\nstates " * join(m.nodes[id].states, ", ") * τ * cc
 end
 
 # the selected level's fine structure, in µeV, with the symmetric fit where an
@@ -392,6 +415,16 @@ function _draw_detail!(e::Explorer)
     elseif lens == "symmetry"
         Label(gl[2, 1], _symmetry_text(e, id); color = _INK, fontsize = 12, tellwidth = false,
               tellheight = false, justification = :left, halign = :left, valign = :top)
+    elseif lens == "CI"
+        # what each element of the CI matrix adds to this line's states (their mean)
+        av = availability(m, id).terms
+        if av === true
+            e.state[:terms] = draw_ci_terms!(gl[2, 1], m.res, x.sector; state = x.states,
+                                             title = "$(node_name(m, id)): the CI matrix by term",
+                                             titlesize = 10)
+        else
+            _note(gl[2, 1], "no CI terms: " * av)
+        end
     else
         try
             e.state[:config] = draw_configurations!(gl[2, 1], m.res, x.sector, m.focus[])
@@ -746,7 +779,7 @@ const _KEYS = Dict(Keyboard.up => :up, Keyboard.down => :down, Keyboard.left => 
                    Keyboard.page_down => :previous)
 
 "What a key does: arrows and Page Up/Down move, Enter follows the strongest line,
-Backspace goes back, 1–3 switch the lens."
+Backspace goes back, 1–4 switch the lens."
 function _key!(e::Explorer, key)
     m = e.model
     if haskey(_KEYS, key)
@@ -759,7 +792,7 @@ function _key!(e::Explorer, key)
         focus!(m, st[mod1(something(k, 0) + 1, length(st))])
     elseif key == Keyboard.backspace
         back!(m)
-    elseif key in (Keyboard._1, Keyboard._2, Keyboard._3)
+    elseif key in (Keyboard._1, Keyboard._2, Keyboard._3, Keyboard._4)
         e.lens[] = _LENSES[Int(key) - Int(Keyboard._1) + 1]
     else
         return false
@@ -785,7 +818,10 @@ The explorer of a results archive: two windows that follow one selected level.
     subgroup, so a level that the lowering splits sits in several columns;
   - `composition`: lines coloured by how much of the level is one configuration of
     orbital levels, electrons ⊗ holes (white: mixed, deep blue: one configuration;
-    grey without its vectors).
+    grey without its vectors);
+  - `CI`: lines coloured by the Coulomb part of their energy (e–e, h–h, e–h and
+    exchange, from `compute: terms`): blue where it lowers the energy, red where it
+    raises it, grey where the terms were not stored.
 - The **fine-structure** strip shows every state of the selected level (the sector's
   degenerate block) in µeV, one column per irrep, with the symmetric fit when the
   archive's effective-Hamiltonian product covers it. Click a state, or press Tab, to
@@ -796,10 +832,12 @@ The explorer of a results archive: two windows that follow one selected level.
 - The **detail** panel: the level's card (energy, label, closure, lifetime, and what
   the archive lacks with the spec key that adds it), then per lens its emission and
   absorption lines (click one to go to its other end), its labels in every subgroup
-  and its effective Hamiltonian, or its make-up.
+  and its effective Hamiltonian, its make-up, or its CI matrix by term
+  ([`plot_ci_terms`](@ref): what each element between the level's own strongest
+  determinants adds to the line's energy, and its energy by term over the whole basis).
 - **Keys:** arrows move along and across columns, Page Up/Down across sectors, Enter
   follows the strongest line down, Tab steps through the level's states, Backspace
-  goes back, 1–3 switch the lens. The
+  goes back, 1–4 switch the lens. The
   **find** menu is searchable ("XX 3", "Γ6"); ◀ ▶ walk the history.
 
 **The 3-D window** follows the focused state. Its **show** menu picks the mode, and the

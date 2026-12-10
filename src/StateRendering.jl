@@ -47,7 +47,8 @@ With `CICalc` loaded, a results archive (`CICalc.CICalcResults`, from
 `load_results` or a run spec) is drawn by [`save_figures`](@ref) (everything it
 supports), [`plot_sector`](@ref), [`plot_cascade`](@ref), and per state by
 [`plot_densities`](@ref), [`plot_configurations`](@ref) and [`plot_orbital`](@ref);
-with the amplitude tier, [`plot_natural_orbitals`](@ref) and [`plot_constituents`](@ref).
+with the amplitude tier, [`plot_natural_orbitals`](@ref) and [`plot_constituents`](@ref);
+with `compute: terms`, the CI matrix by term, [`plot_ci_terms`](@ref).
 Point-group labels reach the single-particle figures through their `labels` keyword.
 
 The labelling figures draw a `CICalc.LevelBundle` (`level_bundle(ks, analysis)`):
@@ -148,6 +149,12 @@ function draw_natural_orbitals! end
 function plot_constituents end
 function draw_constituents! end
 export plot_natural_orbitals, draw_natural_orbitals!, plot_constituents, draw_constituents!
+
+# the CI matrix by term of an archive (`compute: terms`): the size of each Coulomb term
+# between a sector's strongest determinants, and what each element adds to a state
+function plot_ci_terms end
+function draw_ci_terms! end
+export plot_ci_terms, draw_ci_terms!
 
 # the explorer of a CICalc results archive: its model (the state structure as a graph,
 # and the selection on it), defined by the CICalc extension

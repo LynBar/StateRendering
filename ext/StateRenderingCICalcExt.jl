@@ -36,12 +36,13 @@ import StateRendering: plot_densities, plot_configurations, plot_orbital,
                        draw_orbital!, draw_cascade!, plot_natural_orbitals, draw_natural_orbitals!,
                        plot_constituents, draw_constituents!, explorer_model, node_name, select!,
                        focus!, back!, forward!, step!, follow!, find_levels, decay_tree, feeders,
-                       availability, explore
+                       availability, explore, plot_ci_terms, draw_ci_terms!
 
 include("StateRenderingCICalcExt/states.jl")     # one state from an archive: densities, configurations, orbitals
 include("StateRenderingCICalcExt/labelling.jl")
 include("StateRenderingCICalcExt/cascade.jl")   # needs labelling.jl's ink colours
 include("StateRenderingCICalcExt/archive.jl")   # figures from a CICalcResults archive
+include("StateRenderingCICalcExt/terms.jl")     # the CI matrix by term (`compute: terms`)
 include("StateRenderingCICalcExt/model.jl")     # the explorer model: the state structure as a graph
 include("StateRenderingCICalcExt/explore.jl")   # the explorer: the map, the lenses, the 3-D window
 

@@ -37,6 +37,10 @@ function archive(; amplitudes = false)
     store!(res, "X→0", radiative_rates(d, X, G0; E_P = 22u"eV", n_r = 3.5))
     store!(res, "XX→X→0", cascade_bundle(d, [XX, X, G0]; E_P = 22u"eV", n_r = 3.5))
     store!(res, "render/orbitals", render_orbitals(ks; stride = 1, amplitudes))
+    # the CI matrix by term: X over its whole basis (one level), XX between each of its
+    # levels' 8 strongest, the levels holding its lowest 4 states (as `compute: terms`)
+    store!(res, "X", ci_terms(X, V; determinants = length(X.basis)))
+    store!(res, "XX", ci_terms(XX, V; levels = [l for l in res.sectors["XX"].levels if first(l) <= 4]))
     return res
 end
 
@@ -52,7 +56,8 @@ end
     @test issubset(["labels/levels", "labels/operation_map", "labels/quality",
                     "sectors/X/levels", "sectors/XX/levels", "sectors/0/levels",
                     "sectors/XX/configurations_1", "sectors/XX/configurations_1_species",
-                    "sectors/X/densities_1",
+                    "sectors/X/densities_1", "sectors/X/terms", "sectors/X/terms_1",
+                    "sectors/XX/terms", "sectors/XX/terms_1", "sectors/XX/terms_2",
                     "orbitals/orbital_1", "cascades/XX_X_0"], names)
     @test all(q -> filesize(q) > 5_000, paths)
     # the archive methods pick the bundle; a sector's levels with and without stored rates
@@ -160,6 +165,9 @@ end
     deep = last([x.id for x in m.nodes if x.sector == "XX"])
     @test occursin("keep:", string(availability(m, deep).vectors))
     @test availability(m, g).rates isa String
+    @test availability(m, xx).terms === true
+    @test occursin("one carrier", availability(m, g).terms)
+    @test occursin("terms: {states", availability(m, deep).terms)
     @test_throws ArgumentError step!(m, :sideways)
     @test_throws ArgumentError select!(m, 0)
 
@@ -181,6 +189,72 @@ end
     @test m.focus[] == first(m.nodes[m.selection[]].states)
 end
 
+@testset "the CI matrix by term" begin
+    res = archive()
+    X = Base.get_extension(StateRendering, :StateRenderingCICalcExt)
+    msg(f) = try f(); "" catch e; sprint(showerror, e) end
+    # sizes: the Coulomb terms not zero in the sector, between the ground level's rows,
+    # with the ground level's budget
+    lv = [collect(l) for l in res.sectors["XX"].levels if first(l) <= 4]
+    @test length(lv) >= 2                                # the per-level rows are exercised
+    p = draw_ci_terms!(Figure()[1, 1], res, "XX")
+    @test p.terms == [:ee, :hh, :eh, :eh_exchange] && p.states == lv[1] && p.level == 1
+    @test length(p.axes) == 4
+    # each level is drawn between its own rows: by `level`, or by its states
+    TX = res.extra["terms"]["XX"]
+    @test TX.level == reduce(vcat, [fill(k, length(g)) for (k, g) in enumerate(lv)])
+    @test TX.rows[:, 1] != TX.rows[:, 2]                 # the levels' heaviest differ here
+    rowlabels(q) = last(q.axes[1].yticks[])
+    for k in eachindex(lv)
+        q = draw_ci_terms!(Figure()[1, 1], res, "XX"; level = k)
+        @test q.level == k && q.states == lv[k]
+        @test rowlabels(q) == ["$c  $i" for (i, c) in enumerate(TX.configurations[TX.rows[:, k]])]
+        c = draw_ci_terms!(Figure()[1, 1], res, "XX"; state = lv[k])
+        @test c.level == k && rowlabels(c) == rowlabels(q)
+    end
+    @test draw_ci_terms!(Figure()[1, 1], res, "XX"; state = last(lv[2])).level == 2
+    @test occursin("one level at a time", msg(() -> plot_ci_terms(res, "XX"; state = [lv[1][1], lv[2][1]])))
+    @test occursin("not 1", msg(() -> plot_ci_terms(res, "XX"; state = lv[2], level = 1)))
+    @test occursin("terms: {states", msg(() -> plot_ci_terms(res, "XX"; level = length(lv) + 1)))
+    px = draw_ci_terms!(Figure()[1, 1], res, "X")
+    @test px.terms == [:eh, :eh_exchange]                # one carrier of each: no e–e, h–h
+    # contributions to the ground level; asked-for terms are drawn even when zero
+    l = collect(res.sectors["X"].levels[1])
+    @test draw_ci_terms!(Figure()[1, 1], res, "X"; state = l).states == l
+    @test draw_ci_terms!(Figure()[1, 1], res, "X"; state = 1, terms = (:ee, :eh)).terms == [:ee, :eh]
+    # what the panels add up: over the whole basis (X), a state's contributions are its
+    # budget, term by term (the stored fields, read as StateRendering reads them)
+    T = res.extra["terms"]["X"]
+    @test length(T.determinants) == length(res.sectors["X"].basis)
+    for k in eachindex(T.states)
+        R = CICalc.term_contributions(T.block, T.amplitudes, [k])
+        @test vec(sum(R; dims = (2, 3))) ≈ T.budget[:, k] atol = 1e-12
+    end
+    # the hover names both determinants and the value: the largest e–h element off the
+    # diagonal, at column j and row i
+    v = 1e3 .* abs.(T.block[4, :, :])
+    i, j = Tuple(argmax([a == b ? 0.0 : v[a, b] for a in axes(v, 1), b in axes(v, 2)]))
+    h = X._term_hover(T, :eh, collect(String, T.configurations), (j, i), v, false)
+    @test occursin("row $i: " * T.configurations[i], h) && occursin("column $j: " * T.configurations[j], h)
+    @test occursin(X._fmt_sum(v[i, j]), h)
+    @test X._fmt_sum(0.0) == "0 meV" && X._fmt_sum(-52.6) == "−52.6 meV" && X._fmt_sum(2e-3) == "2 µeV"
+    @test X._fmt_part_of(90.2, 109.3) == "90.2 of 109.3 meV" && X._fmt_part_of(1e-4, 0.5) == "0.1 µeV of 0.500 meV"
+    @test X._fmt_sum(1e-12) == "0 meV" && X._fmt_cell(-1.8e-3) == "−2e−3" && X._fmt_cell(116.2) == "116"
+    # what is missing is named
+    @test occursin("terms: {states", msg(() -> plot_ci_terms(res, "X"; state = 9)))
+    @test occursin("`terms:`", msg(() -> plot_ci_terms(CICalcResults(), "X")))
+    @test occursin("no term", msg(() -> plot_ci_terms(res, "X"; terms = (:nonsense,))))
+    # an archive read back from its file draws the same
+    dir = mktempdir()
+    save_results(joinpath(dir, "run.h5"), res; verbose = false)
+    r2 = load_results(joinpath(dir, "run.h5"))
+    @test r2.extra["terms"]["XX"].block ≈ res.extra["terms"]["XX"].block
+    @test r2.extra["terms"]["XX"].rows == TX.rows && r2.extra["terms"]["XX"].level == TX.level
+    f = plot_ci_terms(r2, "XX"; state = 1)
+    save(joinpath(dir, "terms.png"), f)
+    @test filesize(joinpath(dir, "terms.png")) > 20_000
+end
+
 @testset "the explorer" begin
     res = archive()
     e = explore(res; display = false)
@@ -190,7 +264,7 @@ end
     # every lens, every group the frame allows, with a selection in each sector
     groups = e.state[:menus][2].options[]
     @test first(groups) == "C3v" && "C3" in groups
-    for lens in ("recombination", "symmetry", "composition"), g in groups
+    for lens in ("recombination", "symmetry", "composition", "CI"), g in groups
         e.lens[] = lens
         e.group[] = g
         for n in m.sectors
@@ -209,6 +283,16 @@ end
     @test m.selection[] == s.id
     X._key!(e, Keyboard._2)
     @test e.lens[] == "symmetry"
+    # the CI lens: the selected line's CI matrix by term, or what to add for it
+    X._key!(e, Keyboard._4)
+    @test e.lens[] == "CI"
+    select!(m, first(find_levels(m, "XX 1")))
+    @test e.state[:terms].states == m.nodes[m.selection[]].states
+    @test isfinite(X._node_coulomb(m, m.selection[]))
+    @test occursin("Coulomb", X._hover_text(e, m.selection[]))
+    select!(m, only(find_levels(m, "0")))
+    @test isnan(X._node_coulomb(m, m.selection[]))
+    select!(m, s.id)
     # a line in the detail panel leads to its other end
     e.lens[] = "recombination"
     d = e.state[Symbol("lines out")]

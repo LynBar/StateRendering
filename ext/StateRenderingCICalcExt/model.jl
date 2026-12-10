@@ -352,7 +352,8 @@ feeders(m::ExplorerModel, id::Integer) =
 What the archive holds for node `id`, and for what it lacks, the spec key that would
 fill it: `vectors` (its CI vectors, `keep:`), `amplitudes` (the amplitude tier),
 `densities` (stored, or from its vectors and the amplitudes), `rates` (lines out),
-`orbitals` (the render tier). Each is `true` or the text to show instead.
+`orbitals` (the render tier), `terms` (its CI matrix by term, `compute: terms`). Each is
+`true` or the text to show instead.
 """
 function availability(m::ExplorerModel, id::Integer)
     x = m.nodes[id]
@@ -366,7 +367,13 @@ function availability(m::ExplorerModel, id::Integer)
     rat = isfinite(m.total[id]) || (sum(x.charge) == 0 ? "the vacuum emits nothing" :
           "add `rates:` from $(x.sector) to the run spec's `compute`")
     orb = haskey(m.res.extra, "render/orbitals") || "add `orbitals:` to the run spec's `compute`"
-    return (; vectors = vec, amplitudes = amp, densities = den, rates = rat, orbitals = orb)
+    T = get(get(m.res.extra, "terms", Dict{String,Any}()), x.sector, nothing)
+    ter = sum(x.charge) < 2 ? "one carrier or none has no Coulomb terms" :
+          T === nothing ? "add `terms:` to the run spec's `compute` (with $(x.sector) in its `sectors:`)" :
+          x.states ⊆ collect(Int, T.states) ||
+          "raise `compute: terms: {states: n}` to $(last(x.states)) or more"
+    return (; vectors = vec, amplitudes = amp, densities = den, rates = rat, orbitals = orb,
+            terms = ter)
 end
 
 _has_amplitudes(res) = (ro = get(res.extra, "render/orbitals", nothing);

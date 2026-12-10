@@ -239,6 +239,11 @@ Every figure the archive supports, written under `out`, one folder per kind:
                 natural_orbitals_1  the ground level's natural orbitals (amplitude tier)
                 constituents_1   a biexciton ground state's heaviest exciton pair
                                  (amplitude tier, with the X sector's vectors)
+                terms            the CI matrix by term between the ground level's
+                                 strongest determinants (`compute: terms`)
+                terms_<l>        what the elements between stored level l's own
+                                 strongest determinants add to it (terms_1: the
+                                 ground level)
     cascades/   one figure per stored cascade
 
 A figure the archive cannot support is skipped, and the reason is printed. Returns the
@@ -304,6 +309,15 @@ function save_figures(res::CICalcResults; out::AbstractString = "figures",
             last(s.levels[1]) <= s.nkept &&
                 one("sectors/$n/natural_orbitals_1", () -> plot_natural_orbitals(res, n, collect(s.levels[1])))
             s.sector == (2, 2) && one("sectors/$n/constituents_1", () -> plot_constituents(res, n, 1))
+        end
+        # the CI matrix by term between the ground level's determinants, and what each
+        # stored level's own determinants add to it
+        T = get(get(res.extra, "terms", Dict{String,Any}()), n, nothing)
+        if T !== nothing
+            one("sectors/$n/terms", () -> plot_ci_terms(res, n))
+            for l in 1:maximum(T.level)
+                one("sectors/$n/terms_$l", () -> plot_ci_terms(res, n; state = T.states[T.level .== l]))
+            end
         end
     end
     for n in sort!(collect(keys(res.cascades)))
